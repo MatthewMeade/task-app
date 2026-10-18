@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Scaffold a doc from its template. Only ever creates files; refuses to overwrite.
+#
+#   scripts/new-doc idea "Shared task lists"
+#   scripts/new-doc milestone "Event store"
+#
+# ADRs: use `adr new "Title"` (adr-tools).
+set -euo pipefail
+
+usage() { echo "usage: $0 {idea|milestone} \"Title\"" >&2; exit 1; }
+[[ $# -eq 2 && -n "$2" ]] || usage
+
+kind=$1
+title=$2
+docs="$(git rev-parse --show-toplevel)/docs"
+slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+[[ -n "$slug" ]] || { echo "title has no usable characters" >&2; exit 1; }
+
+case $kind in
+  idea)
+    file="$docs/ideas/$slug.md"
+    [[ ! -e "$file" ]] || { echo "already exists: $file" >&2; exit 1; }
+    {
+      printf '# %s\n' "$title"
+      tail -n +2 "$docs/ideas/_template.md" | sed 's/^\*\*Status:\*\* .*/**Status:** raw/'
+    } > "$file"
+    echo "$file"
+    ;;
+
+  milestone)
+    last=$(find "$docs/milestones" -maxdepth 1 -type d -name '[0-9][0-9]-*' -printf '%f\n' | sort | tail -n 1)
+    last=${last:-00}
+    next=$(printf '%02d' $(( 10#${last%%-*} + 1 )))
+    dir="$docs/milestones/$next-$slug"
+    mkdir "$dir"   # fails if it exists
+    for f in requirements progress; do
+      {
+        printf '# %s. %s: %s\n' "$next" "$title" "$f"
+        tail -n +2 "$docs/milestones/_template/$f.md"
+      } > "$dir/$f.md"
+    done
+    echo "$dir"
+    ;;
+
+  *) usage ;;
+esac
